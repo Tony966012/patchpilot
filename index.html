@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PatchPilot AI PR Review Assistant</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">AI PR Review Assistant</p>
+            <h1>PatchPilot</h1>
+          </div>
+          <div class="status-pill" id="runStatus">
+            <span></span>
+            Ready
+          </div>
+        </header>
+
+        <section class="review-console">
+          <aside class="control-panel">
+            <div class="panel-section">
+              <label for="prUrl">GitHub Pull Request</label>
+              <div class="url-row">
+                <input
+                  id="prUrl"
+                  type="url"
+                  value="https://github.com/qiniu/demo/pull/42"
+                  placeholder="https://github.com/org/repo/pull/123"
+                />
+                <button id="loadBtn" title="Analyze PR" aria-label="Analyze PR">
+                  <span>Analyze</span>
+                </button>
+              </div>
+              <p class="hint">
+                支持真实公开 PR，也可以直接使用内置示例完成演示。
+              </p>
+            </div>
+
+            <div class="panel-section">
+              <label>Analysis Mode</label>
+              <div class="segmented" role="group" aria-label="Analysis mode">
+                <button class="active" data-mode="balanced">Balanced</button>
+                <button data-mode="strict">Strict</button>
+                <button data-mode="fast">Fast</button>
+              </div>
+            </div>
+
+            <div class="panel-section">
+              <label>Review Focus</label>
+              <div class="check-list">
+                <label><input type="checkbox" checked /> Correctness</label>
+                <label><input type="checkbox" checked /> Security</label>
+                <label><input type="checkbox" checked /> Tests</label>
+                <label><input type="checkbox" checked /> Maintainability</label>
+              </div>
+            </div>
+
+            <div class="panel-section">
+              <label for="modelSelect">Model Strategy</label>
+              <select id="modelSelect">
+                <option>GPT-4.1 for deep reasoning</option>
+                <option>GPT-4.1 mini for fast triage</option>
+                <option>Hybrid cascade</option>
+              </select>
+              <p class="hint">
+                Demo 中展示模型选择依据、上下文切片和误报控制思路。
+              </p>
+            </div>
+          </aside>
+
+          <section class="output-panel">
+            <div class="summary-band">
+              <div>
+                <p class="metric-label">Risk Score</p>
+                <strong id="riskScore">72</strong>
+              </div>
+              <div>
+                <p class="metric-label">Changed Files</p>
+                <strong id="fileCount">8</strong>
+              </div>
+              <div>
+                <p class="metric-label">Findings</p>
+                <strong id="findingCount">5</strong>
+              </div>
+              <div>
+                <p class="metric-label">Confidence</p>
+                <strong id="confidence">High</strong>
+              </div>
+            </div>
+
+            <nav class="tabs" aria-label="Review views">
+              <button class="active" data-tab="overview">Overview</button>
+              <button data-tab="findings">Findings</button>
+              <button data-tab="comment">Review Comment</button>
+              <button data-tab="design">System Design</button>
+            </nav>
+
+            <article class="tab-page active" id="overview">
+              <div class="section-head">
+                <h2>PR Change Summary</h2>
+                <button class="ghost" id="sampleBtn">Load Sample</button>
+              </div>
+              <div class="summary-grid" id="summaryGrid"></div>
+            </article>
+
+            <article class="tab-page" id="findings">
+              <div class="section-head">
+                <h2>Risk Findings</h2>
+                <button class="ghost" id="copyFindings">Copy</button>
+              </div>
+              <div class="findings-list" id="findingsList"></div>
+            </article>
+
+            <article class="tab-page" id="comment">
+              <div class="section-head">
+                <h2>Generated Review</h2>
+                <button class="ghost" id="copyComment">Copy</button>
+              </div>
+              <textarea id="reviewComment" spellcheck="false"></textarea>
+            </article>
+
+            <article class="tab-page" id="design">
+              <div class="architecture">
+                <div>
+                  <h2>Context Pipeline</h2>
+                  <ol>
+                    <li>Fetch PR metadata, commits, changed files and patches.</li>
+                    <li>Rank files by blast radius, ownership, test coverage and diff size.</li>
+                    <li>Chunk large patches with surrounding symbols and dependency hints.</li>
+                    <li>Run model cascade: quick triage first, deep review for risky areas.</li>
+                    <li>Deduplicate findings with confidence scoring and evidence snippets.</li>
+                  </ol>
+                </div>
+                <div>
+                  <h2>Quality Controls</h2>
+                  <ol>
+                    <li>Require file and line evidence before posting a blocking comment.</li>
+                    <li>Separate critical bugs from style suggestions.</li>
+                    <li>Use repository conventions and tests as grounding context.</li>
+                    <li>Keep human approval in the loop before writing to GitHub.</li>
+                  </ol>
+                </div>
+              </div>
+            </article>
+          </section>
+        </section>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>
