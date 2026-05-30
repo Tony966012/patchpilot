@@ -2,6 +2,8 @@ const sampleReview = {
   score: 72,
   files: 8,
   confidence: "High",
+  source: "sample",
+  model: "Built-in sample",
   summary: [
     {
       title: "Auth middleware changed",
@@ -24,33 +26,41 @@ const sampleReview = {
     {
       severity: "high",
       type: "Correctness",
-      file: "src/server/auth/session.ts:84",
+      file: "src/server/auth/session.ts",
+      line: 84,
       title: "Expired refresh token can still create an authenticated session",
       body: "The new branch checks token presence before expiry validation. A request with an expired refresh token can pass into createSession when accessToken is absent.",
+      evidence: "if (refreshToken) return createSession(refreshToken)",
       suggestion: "Move the expiry check before the presence check and add a regression test for expired refresh tokens.",
     },
     {
       severity: "medium",
       type: "Reliability",
-      file: "src/workers/billingRetry.ts:51",
+      file: "src/workers/billingRetry.ts",
+      line: 51,
       title: "Retry loop may duplicate downstream invoice writes",
       body: "All retry attempts reuse the first attempt payload but do not persist the external provider response. A timeout after provider success can replay the write.",
+      evidence: "await provider.createInvoice(payload)",
       suggestion: "Persist provider operation ids and short-circuit retries when the provider has already accepted the invoice.",
     },
     {
       severity: "medium",
       type: "Tests",
       file: "tests/auth/session.test.ts",
+      line: null,
       title: "Permission-denied path has no coverage",
       body: "The changed middleware now maps permission errors to 401 instead of 403, but no test locks the intended behavior.",
+      evidence: "No regression test covers the permission-denied branch.",
       suggestion: "Add tests for expired, permission-denied, and malformed-token cases before merging.",
     },
     {
       severity: "low",
       type: "Maintainability",
-      file: "web/settings/ProfileForm.tsx:132",
+      file: "web/settings/ProfileForm.tsx",
+      line: 132,
       title: "Validation responsibility is split across two layers",
       body: "Client and server validation messages now drift in wording, which can confuse users and future maintainers.",
+      evidence: "setError(serverError.message)",
       suggestion: "Consider sharing a validation schema or mapping server errors into stable UI messages.",
     },
   ],
@@ -75,7 +85,10 @@ function severityWeight(severity) {
 }
 
 function scoreReview(review) {
-  const base = review.findings.reduce((total, item) => total + severityWeight(item.severity), 0);
+  const base =
+    Number.isFinite(review.score) && review.score > 0
+      ? review.score
+      : review.findings.reduce((total, item) => total + severityWeight(item.severity), 0);
   const modeDelta = { strict: 8, balanced: 0, fast: -6 }[state.mode];
   return Math.max(12, Math.min(98, base + modeDelta));
 }
@@ -88,6 +101,7 @@ function renderReview() {
   $("#fileCount").textContent = review.files;
   $("#findingCount").textContent = review.findings.length;
   $("#confidence").textContent = review.confidence;
+  setStatus(`${review.source ?? "Local"} · ${review.model ?? "Review ready"}`);
 
   $("#summaryGrid").innerHTML = review.summary
     .map(
@@ -107,10 +121,11 @@ function renderReview() {
           <div class="finding-meta">
             <span class="tag ${item.severity}">${item.severity.toUpperCase()}</span>
             <span class="tag">${escapeHtml(item.type)}</span>
-            <span class="tag">${escapeHtml(item.file)}</span>
+            <span class="tag">${escapeHtml(formatLocation(item))}</span>
           </div>
           <h3>${escapeHtml(item.title)}</h3>
           <p>${escapeHtml(item.body)}</p>
+          <p><strong>Evidence:</strong> ${escapeHtml(item.evidence ?? "No evidence snippet provided.")}</p>
           <p><strong>Suggested fix:</strong> ${escapeHtml(item.suggestion)}</p>
         </section>
       `,
@@ -123,13 +138,21 @@ function renderReview() {
 function generateComment(review, score) {
   const topFindings = review.findings
     .slice(0, 3)
-    .map((item, index) => `${index + 1}. [${item.severity.toUpperCase()}] ${item.file} - ${item.title}\n   ${item.suggestion}`)
+    .map(
+      (item, index) =>
+        `${index + 1}. [${item.severity.toUpperCase()}] ${formatLocation(item)} - ${item.title}\n   Evidence: ${item.evidence ?? "No evidence snippet provided."}\n   ${item.suggestion}`,
+    )
     .join("\n\n");
+
+  if (review.reviewComment) {
+    return review.reviewComment;
+  }
 
   return `AI Review Summary
 
 Risk score: ${score}/100
 Confidence: ${review.confidence}
+Source: ${review.source ?? "local"} (${review.model ?? "not configured"})
 
 What changed:
 ${review.summary.map((item) => `- ${item.title}: ${item.body}`).join("\n")}
@@ -158,6 +181,10 @@ function escapeHtml(value) {
   });
 }
 
+function formatLocation(item) {
+  return item.line ? `${item.file}:${item.line}` : item.file;
+}
+
 function parsePrUrl(url) {
   const match = url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
   if (!match) return null;
@@ -179,6 +206,23 @@ async function fetchPublicPr(url) {
   const pr = await prResponse.json();
   const files = await filesResponse.json();
   return analyzeGithubPr(pr, files);
+}
+
+async function fetchBackendReview(url) {
+  const response = await fetch("/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      prUrl: url,
+      mode: state.mode,
+      modelStrategy: $("#modelSelect").value,
+    }),
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.error ?? `Backend returned ${response.status}`);
+  }
+  return response.json();
 }
 
 function analyzeGithubPr(pr, files) {
@@ -258,12 +302,17 @@ async function analyzeCurrentUrl() {
   const url = $("#prUrl").value.trim();
   setStatus("Analyzing", true);
   try {
-    state.review = await fetchPublicPr(url);
-    setStatus("Live PR loaded");
+    state.review = await fetchBackendReview(url);
   } catch (error) {
-    state.review = structuredClone(sampleReview);
-    setStatus("Sample loaded");
-    console.info(error.message);
+    console.info("Backend review unavailable:", error.message);
+    try {
+      state.review = await fetchPublicPr(url);
+      state.review.source = "browser-github-heuristic";
+      state.review.model = "Frontend fallback";
+    } catch (fallbackError) {
+      state.review = structuredClone(sampleReview);
+      console.info("Sample fallback loaded:", fallbackError.message);
+    }
   }
   renderReview();
 }
@@ -299,7 +348,10 @@ $("#sampleBtn").addEventListener("click", () => {
 });
 $("#copyFindings").addEventListener("click", () => {
   const text = state.review.findings
-    .map((item) => `[${item.severity.toUpperCase()}] ${item.file}: ${item.title}\n${item.body}\nFix: ${item.suggestion}`)
+    .map(
+      (item) =>
+        `[${item.severity.toUpperCase()}] ${formatLocation(item)}: ${item.title}\n${item.body}\nEvidence: ${item.evidence ?? "No evidence snippet provided."}\nFix: ${item.suggestion}`,
+    )
     .join("\n\n");
   copyText(text);
 });

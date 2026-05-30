@@ -36,7 +36,7 @@
                 </button>
               </div>
               <p class="hint">
-                支持真实公开 PR，也可以直接使用内置示例完成演示。
+                Fetches real GitHub PR diffs through the backend. Falls back to sample data when needed.
               </p>
             </div>
 
@@ -62,12 +62,12 @@
             <div class="panel-section">
               <label for="modelSelect">Model Strategy</label>
               <select id="modelSelect">
-                <option>GPT-4.1 for deep reasoning</option>
+                <option>GPT-4.1 for line-level review</option>
                 <option>GPT-4.1 mini for fast triage</option>
                 <option>Hybrid cascade</option>
               </select>
               <p class="hint">
-                Demo 中展示模型选择依据、上下文切片和误报控制思路。
+                Set OPENAI_API_KEY on the server to enable real AI review.
               </p>
             </div>
           </aside>
